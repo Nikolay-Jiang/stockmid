@@ -64,7 +64,8 @@ async function getAllbyCode(stockcode: string): Promise<t_StockDayReport[]> {
     return await prisma.t_StockDayReport.findMany({
         where: {
             StockCode: stockcode,
-        }
+        },
+        orderBy: { ReportDay: 'asc' },
     });
 }
 
@@ -92,7 +93,8 @@ async function getAllbyReportDay(reportday: Date): Promise<t_StockDayReport[]> {
     return await prisma.t_StockDayReport.findMany({
         where: {
             ReportDay: reportday,
-        }
+        },
+        orderBy: { StockCode: 'asc' },
     });
 }
 
@@ -108,7 +110,8 @@ async function getAllbyReportDay2(startdate: Date, enddate: Date): Promise<t_Sto
                 gte: startdate,
                 lte: enddate
             }
-        }
+        },
+        orderBy: [{ ReportDay: 'asc' }, { StockCode: 'asc' }],
     });
 }
 
@@ -127,7 +130,8 @@ async function getAllbyCondition(startdate: Date, enddate: Date, stockcode: stri
                 gte: startdate,
                 lte: enddate
             }
-        }
+        },
+        orderBy: { ReportDay: 'asc' },
     });
 }
 

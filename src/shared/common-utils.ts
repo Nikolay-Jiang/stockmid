@@ -33,6 +33,14 @@ function calc_day(timestamp1: number, timestamp2: number): number {
 }
 
 /**
+ * 指数代码（上证/深证指数、沪深300、中证1000 等）。
+ * W/YZM 扫描与评估都应排除，避免把指数点位当成股票价格。
+ */
+export function isIndexCode(stockCode: string): boolean {
+    return stockCode.startsWith('sh000') || stockCode.startsWith('sz399');
+}
+
+/**
  * 检查缓存是否超出预设值
  */
 function checkCache():boolean {
@@ -44,5 +52,5 @@ function checkCache():boolean {
 
 
 export default {
-    convertDatetoStr,isSameDay,calc_day,checkCache
+    convertDatetoStr,isSameDay,calc_day,checkCache,isIndexCode
 } as const;

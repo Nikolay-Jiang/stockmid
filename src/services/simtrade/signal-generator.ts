@@ -3,11 +3,12 @@ import dayrptService from '@services/dayrpt-service';
 import analService from '@services/analysis-service';
 import tencentService from '@services/tencentstock-service';
 import commonService from '@services/common-service';
+import { isIndexCode } from '@shared/common-utils';
 import { RSI_THRESHOLDS, PRICE_THRESHOLDS, BOLLINGER_THRESHOLDS, TIME_WINDOWS, W_DETECT_LOOSE } from '@shared/constants/trading-constants';
 import logger from 'jet-logger';
 import { wresult, rdType } from './index';
 import { validTremor, getLasttradeDay } from './data-prep';
-import { isW, wStr } from './calculator';
+import { isW } from './calculator';
 
 export async function findW(enddate: Date, needtoday: boolean = false): Promise<wresult[]> {
 
@@ -37,9 +38,12 @@ export async function findW(enddate: Date, needtoday: boolean = false): Promise<
 
     for (let index = 0; index < dayrptsYes.length; index++) {
         const element = dayrptsYes[index];
+        if (isIndexCode(element.StockCode)) { continue; }
 
         var dayrptsTemp = dayrpts.filter(x => x.StockCode == element.StockCode);
         if (dayrptsTemp.length == 0) { continue; }
+        // 算法按时间升序取“最近 N 天”，不能依赖数据库默认顺序
+        dayrptsTemp.sort((a, b) => a.ReportDay.getTime() - b.ReportDay.getTime());
 
         if (needtoday) {
             //获取当日实时数据
@@ -58,11 +62,6 @@ export async function findW(enddate: Date, needtoday: boolean = false): Promise<
                     mdayrpttoday.RSI14 = new Prisma.Decimal(rsi.rsi14);
                     mdayrpttoday.BB = new Prisma.Decimal(boll.bb);
                     mdayrpttoday.WIDTH = new Prisma.Decimal(boll.width);
-
-                    dayrpts[dayrpts.length - 1].RSI7 = mdayrpttoday.RSI7;
-                    dayrpts[dayrpts.length - 1].RSI14 = mdayrpttoday.RSI14;
-                    dayrpts[dayrpts.length - 1].BB = mdayrpttoday.BB;
-                    dayrpts[dayrpts.length - 1].WIDTH = mdayrpttoday.WIDTH;
                 }
             }
 
@@ -90,7 +89,8 @@ export async function findW(enddate: Date, needtoday: boolean = false): Promise<
 
 
 
-        if (await isW(dayrptsTemp, dayrptsTemp.length - 1, W_DETECT_LOOSE.RSI_DECIDE, W_DETECT_LOOSE.RSI_AVG, false)) {
+        var wDetail: { wStr?: string } = {};
+        if (await isW(dayrptsTemp, dayrptsTemp.length - 1, W_DETECT_LOOSE.RSI_DECIDE, W_DETECT_LOOSE.RSI_AVG, false, wDetail)) {
             if (Number(element.RSI7) <= todayRSI7) {
                 mResult.stockcode = element.StockCode
                 mResult.rsi7 = todayRSI7;
@@ -101,7 +101,7 @@ export async function findW(enddate: Date, needtoday: boolean = false): Promise<
                 mResult.bollDown = Number(dayrptsTemp[dayrptsTemp.length - 1].bollDown);
                 mResult.bb = Number(dayrptsTemp[dayrptsTemp.length - 1].BB);
                 mResult.width = Number(dayrptsTemp[dayrptsTemp.length - 1].WIDTH);
-                mResult.eval = wStr;
+                mResult.eval = wDetail.wStr || "";
                 wresults[iResult] = mResult;
                 iResult++;
             }
@@ -147,7 +147,7 @@ export async function findYZM(enddate: Date): Promise<wresult[]> {
 
     for (let index = 0; index < dayrptsYes.length; index++) {
         const element = dayrptsYes[index];
-        if (element.StockCode=="sz399001") {continue;}
+        if (isIndexCode(element.StockCode)) { continue; }
 
         var dayrptsTemp = dayrpts.filter(x => x.StockCode == element.StockCode);
         if (dayrptsTemp.length == 0) { continue; }

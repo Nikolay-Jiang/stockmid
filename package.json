@@ -6,6 +6,13 @@
     "lint": "eslint . --ext .ts",
     "start": "node -r module-alias/register ./dist --env=production",
     "start:dev": "nodemon",
+    "eval:w": "NODE_OPTIONS=--max-old-space-size=3072 ./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/eval-w.ts",
+    "eval:factor": "NODE_OPTIONS=--max-old-space-size=3072 ./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/eval-factor.ts",
+    "eval:yzm-tags": "./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/yzm-tags.ts",
+    "eval:portfolio": "NODE_OPTIONS=--max-old-space-size=3072 ./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/eval-portfolio.ts",
+    "eval:longshort": "NODE_OPTIONS=--max-old-space-size=3072 ./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/eval-longshort.ts",
+    "sync:refdata": "NODE_OPTIONS=--max-old-space-size=2048 ./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/sync-refdata.ts",
+    "eval:execution": "NODE_OPTIONS=--max-old-space-size=3072 ./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/eval-execution.ts",
     "test": "nodemon --config ./spec/nodemon.json",
     "test:no-reloading": "./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./spec"
   },

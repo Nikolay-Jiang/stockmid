@@ -62,15 +62,16 @@ export interface EvalResultBase {
 }
 
 // ============================================================
-// Re-exports from submodules (named exports for mutable state)
+// Re-exports from submodules
 // ============================================================
-export { isMpatton, isWpatton, iCountW, wStr, txtOP } from './calculator';
+export { createPatternState, wStr } from './calculator';
+export type { PatternState } from './calculator';
 export { validTremor, isUnderLow, isRecentHigh, isRecentLow } from './data-prep';
 
 // ============================================================
 // Import for default export assembly
 // ============================================================
-import { isAdd, isReduce, isM, isW } from './calculator';
+import { isAdd, isReduce, isM, isW, createPatternState } from './calculator';
 import { isRecentHigh, isRecentLow, isNegativeEvent, moneyrule1, findDoubleRise } from './data-prep';
 import { findW, findYZM } from './signal-generator';
 import { runStatistics } from './portfolio-state';
@@ -80,6 +81,7 @@ import { simulateFromPredictions, evaluateFindW, evaluateFindYZM, findAndSaveYZM
 export default {
     isAdd,
     isReduce,
+    createPatternState,
     isM, isNegativeEvent,
     isW, findYZM,
     isRecentHigh,

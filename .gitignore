@@ -9,3 +9,4 @@ package.json
 
 dist/
 jet-logger.log
+data/eval/

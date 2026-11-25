@@ -3,16 +3,29 @@ import { RSI_THRESHOLDS } from '@shared/constants/trading-constants';
 import logger from 'jet-logger';
 import { validTremor, isUnderLow, isRecentHigh } from './data-prep';
 
-export var isMpatton: boolean = false;
-export var isWpatton: boolean = false;
-export var iCountW: number = 0;
+/**
+ * W/M 形态的跨日状态。
+ * 每次模拟/分析单独创建，避免请求之间或股票之间互相污染。
+ */
+export interface PatternState {
+    isMpatton: boolean;
+    isWpatton: boolean;
+    iCountW: number;
+    txtOP: string;
+}
+
+export function createPatternState(): PatternState {
+    return { isMpatton: false, isWpatton: false, iCountW: 0, txtOP: "" };
+}
+
+// 最近一次 isW 的评估字符串，保留导出以兼容旧调用方/快照测试。
+// 生产代码请优先使用 isW 的 out 参数，避免并发时互相覆盖。
 export var wStr: string = "";
 
-export var txtOP = "";
 
-
-export async function isAdd(dayrpts: t_StockDayReport[], index: number): Promise<boolean> {
-    txtOP = "";
+export async function isAdd(dayrpts: t_StockDayReport[], index: number, state: PatternState = createPatternState()): Promise<boolean> {
+    state.txtOP = "";
+    if (index < 1) { return false; }
     var eleCurr = dayrpts[index];
     var eleYesterday = dayrpts[index - 1];
     // var eleBeforeyes = dayrpts[index - 2];
@@ -27,35 +40,35 @@ export async function isAdd(dayrpts: t_StockDayReport[], index: number): Promise
     if (todayRSI7 > 50) { isStrong7 = true; }
     if (todayRSI14 > 50) { isStrong14 = true; }
 
-    if (isMpatton && todayRSI7 < 40) {
-        isMpatton = false;
+    if (state.isMpatton && todayRSI7 < 40) {
+        state.isMpatton = false;
     }
-    if (isMpatton) { return false }
+    if (state.isMpatton) { return false }
 
 
-    if (isWpatton && todayRSI7 >= 50) {
-        isWpatton = false;
-        iCountW = 0;
+    if (state.isWpatton && todayRSI7 >= 50) {
+        state.isWpatton = false;
+        state.iCountW = 0;
     }
 
-    if (isWpatton && iCountW < 2) {
+    if (state.isWpatton && state.iCountW < 2) {
         if (todayRSI7 < yesRSI7) {//W2 下跌
-            iCountW = 0;
-            isWpatton = false;
+            state.iCountW = 0;
+            state.isWpatton = false;
             return false;
         }
-        iCountW++;
+        state.iCountW++;
         return true;
     }
-    if (iCountW >= 2) {
-        iCountW == 0;
-        isWpatton = false;
+    if (state.iCountW >= 2) {
+        state.iCountW = 0;
+        state.isWpatton = false;
     }
 
     if (await isW(dayrpts, index, 20)) {
-        isWpatton = true;
-        iCountW++;
-        txtOP = "W 通道"
+        state.isWpatton = true;
+        state.iCountW++;
+        state.txtOP = "W 通道"
         return true;
     }
 
@@ -69,14 +82,15 @@ export async function isAdd(dayrpts: t_StockDayReport[], index: number): Promise
     }
 
     //RSI 双升
-    if (todayRSI14 > yesRSI14 && todayRSI7 > yesRSI7) { txtOP = "双升"; return true; }
+    if (todayRSI14 > yesRSI14 && todayRSI7 > yesRSI7) { state.txtOP = "双升"; return true; }
 
     return false
 }
 
 
-export function isReduce(dayrpts: t_StockDayReport[], index: number): boolean {
-    // txtOP = "";
+export function isReduce(dayrpts: t_StockDayReport[], index: number, state: PatternState = createPatternState()): boolean {
+    // state.txtOP = "";
+    if (index < 1) { return false; }
     var eleCurr = dayrpts[index];
     var eleYesterday = dayrpts[index - 1];
     // var eleBeforeyes = dayrpts[index - 2];
@@ -95,22 +109,22 @@ export function isReduce(dayrpts: t_StockDayReport[], index: number): boolean {
     //超卖情况
     if (todayRSI7 < 20) { return false; }
 
-    if (isWpatton) { return false; }
+    if (state.isWpatton) { return false; }
 
     if (todayRSI7 >= 50) {
-        isMpatton = isM(dayrpts, index);
-        if (isMpatton) {//M 右侧第一次减仓
-            txtOP = "M 右侧第一次出现"
+        state.isMpatton = isM(dayrpts, index);
+        if (state.isMpatton) {//M 右侧第一次减仓
+            state.txtOP = "M 右侧第一次出现"
             return true;
         }
     }
 
-    if (isMpatton && todayRSI7 < 40) {//小于 40 自动解除
-        isMpatton = false
+    if (state.isMpatton && todayRSI7 < 40) {//小于 40 自动解除
+        state.isMpatton = false
     }
 
     //忽略处于 M右侧的状态
-    if (isMpatton) { txtOP = "M 右侧"; return false; }
+    if (state.isMpatton) { state.txtOP = "M 右侧"; return false; }
 
 
 
@@ -118,15 +132,15 @@ export function isReduce(dayrpts: t_StockDayReport[], index: number): boolean {
         // if (yesRSI7 < 50 && todayRSI7 >= 50 && yesRSI14 < 50 && todayRSI14 > 50) {//弱转强
         //     return false;
         // }
-        if (isRecentHigh(dayrpts, index, 2)) { txtOP = "双升 RSI7 强 3天内高位"; return true; }
+        if (isRecentHigh(dayrpts, index, 2)) { state.txtOP = "双升 RSI7 强 3天内高位"; return true; }
     }
 
     if (todayRSI14 > yesRSI14 && todayRSI7 > yesRSI7) {//RSI 双升  5日高位
-        if (isRecentHigh(dayrpts, index, 5)) { txtOP = "双升 RSI7 强 5天内高位"; return true; }
+        if (isRecentHigh(dayrpts, index, 5)) { state.txtOP = "双升 RSI7 强 5天内高位"; return true; }
     }
 
     //RSI 双降
-    if (todayRSI14 < yesRSI14 && todayRSI7 < yesRSI7) { txtOP = "双降"; return true; }
+    if (todayRSI14 < yesRSI14 && todayRSI7 < yesRSI7) { state.txtOP = "双降"; return true; }
 
     //RSI14 单降
     if (todayRSI14 < yesRSI14 && todayRSI7 >= yesRSI7) {
@@ -136,7 +150,7 @@ export function isReduce(dayrpts: t_StockDayReport[], index: number): boolean {
         // if (Math.abs(todayRSI14-yesRSI14)<=0.5) {//偏差小于1忽略
         //     return false
         // }
-        txtOP = "RSI 14 单降"; return true;
+        state.txtOP = "RSI 14 单降"; return true;
     }
 
     return false
@@ -201,9 +215,19 @@ export function isM(dayrpts: t_StockDayReport[], index: number): boolean {
 * iRsiDecide: RSI7 决策值
 * RsiAvg:Rsi RSI7平均值
 * isIgnoreTremor 忽略振荡
+* out: 可选，回传本次评估字符串，避免并发时读取全局 wStr
 */
-export async function isW(dayrpts: t_StockDayReport[], index: number, iRSIDecide: number, RSIavg: number = RSI_THRESHOLDS.DEFAULT_AVG, isIgnoreTremor: boolean = true): Promise<boolean> {
+export async function isW(
+    dayrpts: t_StockDayReport[],
+    index: number,
+    iRSIDecide: number,
+    RSIavg: number = RSI_THRESHOLDS.DEFAULT_AVG,
+    isIgnoreTremor: boolean = true,
+    out?: { wStr?: string }
+): Promise<boolean> {
     wStr = "";
+    if (out) { out.wStr = ""; }
+    if (index < 2) { return false; }// 至少需要今天、昨天、前天三根数据
     var eleCurr = dayrpts[index];
     var eleYesterday = dayrpts[index - 1];
 
@@ -291,6 +315,7 @@ export async function isW(dayrpts: t_StockDayReport[], index: number, iRSIDecide
     if (iMaxRsi7 < iFirstRsi7 || iMaxRsi7 < iSecRsi7) { return false }//如果MAXRSI7 会小于其中一个 低峰，则W不成立
 
     wStr = "|" + iFirstRsi7.toFixed() + "," + iMaxRsi7.toFixed() + "," + iSecRsi7.toFixed();
+    if (out) { out.wStr = wStr; }
     // logger.info([eleCurr.StockCode, iFirstRsi7, iMaxRsi7, iSecRsi7].join(' '))
     // logger.info([iFirst, iSec, eleCurr.StockCode,dayrptsCopy[iFirst].RSI7,dayrptsCopy[iSec].RSI7].join(' '));
 

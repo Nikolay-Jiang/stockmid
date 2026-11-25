@@ -1,7 +1,6 @@
 import { t_StockDayReport, Prisma } from '@prisma/client'
 import { Stock } from '@repos/sinastock-repo';
-import simService, { txtOP } from '@services/simtrade';
-import { isMpatton, stockOP } from '@services/simtrade';
+import simService, { createPatternState, stockOP } from '@services/simtrade';
 import predictService from '@services/predict-service';
 import logger from 'jet-logger';
 
@@ -31,10 +30,11 @@ async function getRealTxt(mStock: Stock, boll: bolldata, rsi: rsidata, dayrpts: 
     if (Number(mStock.TodayMaxPrice) > Number(boll.up)) { colorbollup = "red"; }
     if (Number(mStock.TodayMinPrice) < Number(boll.down)) { colorbolldown = "green"; }
 
-    if (await simService.isAdd(dayrpts, dayrpts.length - 1)) { myoper = stockOP.add; }
+    const patternState = createPatternState();
+    if (await simService.isAdd(dayrpts, dayrpts.length - 1, patternState)) { myoper = stockOP.add; }
 
-    if (simService.isReduce(dayrpts, dayrpts.length - 1)) { myoper = stockOP.reduce }
-    logger.info([myoper, isMpatton, dayrpts[dayrpts.length - 1].RSI7, dayrpts[dayrpts.length - 1].RSI14].join(' '))
+    if (simService.isReduce(dayrpts, dayrpts.length - 1, patternState)) { myoper = stockOP.reduce }
+    logger.info([myoper, patternState.isMpatton, dayrpts[dayrpts.length - 1].RSI7, dayrpts[dayrpts.length - 1].RSI14].join(' '))
 
     txtresult += `[size=${titleSize}][B]实时数据：[/B][/size] \r\n`;
     if (await simService.isNegativeEvent(mStock.stockcode)) {
@@ -56,7 +56,7 @@ async function getRealTxt(mStock: Stock, boll: bolldata, rsi: rsidata, dayrpts: 
             txtresult += `卖出`
         }
         else { txtresult += `买入` }
-        txtresult += `| &nbsp; ${txtOP}[/B][/size]`
+        txtresult += `| &nbsp; ${patternState.txtOP}[/B][/size]`
     }
 
     return txtresult;

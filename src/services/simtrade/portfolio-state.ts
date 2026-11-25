@@ -4,7 +4,8 @@ import { PORTFOLIO_DEFAULTS } from '@shared/constants/trading-constants';
 import logger from 'jet-logger';
 import { stockOP, simLog } from './index';
 import { isRecentHigh, isRecentLow } from './data-prep';
-import { isAdd, isReduce, isMpatton, isWpatton, txtOP } from './calculator';
+import { isAdd, isReduce, createPatternState } from './calculator';
+import type { PatternState } from './calculator';
 
 // ============================================================
 // Portfolio simulation state (extracted from router)
@@ -45,7 +46,7 @@ export function resetPortfolioState(): void {
 // Helper functions extracted from router
 // ============================================================
 
-export function runHQ(dayrpts: t_StockDayReport[], index: number, myoper: stockOP): void {
+export function runHQ(dayrpts: t_StockDayReport[], index: number, myoper: stockOP, state: PatternState): void {
     const element = dayrpts[index];
     const elyes = dayrpts[index - 1];
     var reducePrice = Number(element.TradingPriceAvg);
@@ -116,10 +117,10 @@ export function runHQ(dayrpts: t_StockDayReport[], index: number, myoper: stockO
     var choose = getChooseEval(dayrpts, index, myoper);
     CurrentTotalMoney = CurrentMoney + CurrentVol * Number(element.TradingPriceAvg);
     if (myoper != stockOP.hold) {
-        logger.info([element.ReportDay.toDateString(), myoper, CurrentMoney, reducePrice, CurrentVol, CurrentTotalMoney, CurrentTotalMoney - initTotalMoney, choose, isMpatton, isWpatton, txtOP].join(' '));
+        logger.info([element.ReportDay.toDateString(), myoper, CurrentMoney, reducePrice, CurrentVol, CurrentTotalMoney, CurrentTotalMoney - initTotalMoney, choose, state.isMpatton, state.isWpatton, state.txtOP].join(' '));
     }
     mLog.status = myoper;
-    mLog.memo = `${txtOP}|评估：${choose}|M:${isMpatton}|W:${isWpatton}`;
+    mLog.memo = `${state.txtOP}|评估：${choose}|M:${state.isMpatton}|W:${state.isWpatton}`;
 }
 
 export function getChooseEval(dayrps: t_StockDayReport[], index: number, myoper: stockOP): string {
@@ -153,6 +154,8 @@ export async function runStatistics(startday: string, endday: string, stockcode:
     if (enddate.getHours() == 0) { enddate.setHours(enddate.getHours() + 8); }
 
     resetPortfolioState();
+    // 每次模拟使用独立的 W/M 状态，避免跨股票、跨请求污染
+    var patternState = createPatternState();
 
     var dayrpts = await dayrptService.getDayrptByCondition(begindate, enddate, stockcode);
     if (dayrpts.length == 0) { return null; }
@@ -162,9 +165,9 @@ export async function runStatistics(startday: string, endday: string, stockcode:
 
     for (let index = 1; index < dayrpts.length; index++) {
         var myoper: stockOP = stockOP.hold;
-        if (await isAdd(dayrpts, index)) { myoper = stockOP.add; }
-        if (isReduce(dayrpts, index)) { myoper = stockOP.reduce; }
-        runHQ(dayrpts, index, myoper);
+        if (await isAdd(dayrpts, index, patternState)) { myoper = stockOP.add; }
+        if (isReduce(dayrpts, index, patternState)) { myoper = stockOP.reduce; }
+        runHQ(dayrpts, index, myoper, patternState);
     }
 
     var temp = CurrentTotalMoney - initTotalMoney;

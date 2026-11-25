@@ -111,10 +111,11 @@ describe('simtrade-service isAdd()', () => {
             { close: 12, rsi7: 40, rsi14: 35 },
         ]);
 
-        const result = await simtradeModule.default.isAdd(dayrpts, 2);
+        const state = simtradeModule.createPatternState();
+        const result = await simtradeModule.default.isAdd(dayrpts, 2, state);
 
         expect(result).toBeTrue();
-        expect(simtradeModule.txtOP).toBe('双升');
+        expect(state.txtOP).toBe('双升');
     });
 
     it('returns false when RSI7 is below 20.', async () => {
@@ -125,7 +126,8 @@ describe('simtrade-service isAdd()', () => {
             { close: 9, rsi7: 19, rsi14: 18 },
         ]);
 
-        const result = await simtradeModule.default.isAdd(dayrpts, 2);
+        const state = simtradeModule.createPatternState();
+        const result = await simtradeModule.default.isAdd(dayrpts, 2, state);
 
         expect(result).toBeFalse();
     });
@@ -141,10 +143,11 @@ describe('simtrade-service isAdd()', () => {
             { close: 13.2, rsi7: 31, rsi14: 26 },
         ]);
 
-        const result = await simtradeModule.default.isAdd(dayrpts, 5);
+        const state = simtradeModule.createPatternState();
+        const result = await simtradeModule.default.isAdd(dayrpts, 5, state);
 
         expect(result).toBeTrue();
-        expect(simtradeModule.txtOP).toBe('W 通道');
+        expect(state.txtOP).toBe('W 通道');
         expect(simtradeModule.wStr).toBe('|10,28,15');
     });
 });
@@ -158,10 +161,11 @@ describe('simtrade-service isReduce()', () => {
             { close: 12, rsi7: 55, rsi14: 54, max: 12 },
         ]);
 
-        const result = simtradeModule.default.isReduce(dayrpts, 2);
+        const state = simtradeModule.createPatternState();
+        const result = simtradeModule.default.isReduce(dayrpts, 2, state);
 
         expect(result).toBeTrue();
-        expect(simtradeModule.txtOP).toBe('双升 RSI7 强 3天内高位');
+        expect(state.txtOP).toBe('双升 RSI7 强 3天内高位');
     });
 
     it('returns false when RSI7 is below 20.', () => {
@@ -171,7 +175,8 @@ describe('simtrade-service isReduce()', () => {
             { close: 9, rsi7: 19, rsi14: 25 },
         ]);
 
-        const result = simtradeModule.default.isReduce(dayrpts, 1);
+        const state = simtradeModule.createPatternState();
+        const result = simtradeModule.default.isReduce(dayrpts, 1, state);
 
         expect(result).toBeFalse();
     });
@@ -183,7 +188,8 @@ describe('simtrade-service isReduce()', () => {
             { close: 10.5, rsi7: 55, rsi14: 50 },
         ]);
 
-        const result = simtradeModule.default.isReduce(dayrpts, 1);
+        const state = simtradeModule.createPatternState();
+        const result = simtradeModule.default.isReduce(dayrpts, 1, state);
 
         expect(result).toBeFalse();
     });
@@ -199,10 +205,11 @@ describe('simtrade-service isReduce()', () => {
             { close: 10.3, rsi7: 50, rsi14: 49 },
         ]);
 
-        const result = simtradeModule.default.isReduce(dayrpts, 5);
+        const state = simtradeModule.createPatternState();
+        const result = simtradeModule.default.isReduce(dayrpts, 5, state);
 
         expect(result).toBeTrue();
-        expect(simtradeModule.txtOP).toBe('M 右侧第一次出现');
+        expect(state.txtOP).toBe('M 右侧第一次出现');
     });
 });
 
@@ -312,6 +319,101 @@ describe('simtrade-service isW()', () => {
         const result = await simtradeModule.default.isW(dayrpts, 4, 20);
 
         expect(result).toBeFalse();
+    });
+
+    it('returns false instead of throwing when the lookback is too short.', async () => {
+        const simtradeModule = loadSimtrade();
+        const dayrpts = makeSeries([
+            { close: 10, rsi7: 50, rsi14: 50 },
+        ]);
+        const state = simtradeModule.createPatternState();
+
+        expect(await simtradeModule.default.isAdd(dayrpts, 0, state)).toBeFalse();
+        expect(simtradeModule.default.isReduce(dayrpts, 0, state)).toBeFalse();
+        expect(await simtradeModule.default.isW(dayrpts, 1, 20)).toBeFalse();
+    });
+});
+
+describe('simtrade-service pattern state', () => {
+    it('keeps W/M state isolated between independent runs.', async () => {
+        const simtradeModule = loadSimtrade();
+        const dayrpts = makeSeries([
+            { close: 13, rsi7: 25, rsi14: 30 },
+            { close: 12, rsi7: 10, rsi14: 18 },
+            { close: 13, rsi7: 28, rsi14: 24 },
+            { close: 12.4, rsi7: 15, rsi14: 19 },
+            { close: 12.7, rsi7: 18, rsi14: 20 },
+            { close: 13.2, rsi7: 31, rsi14: 26 },
+        ]);
+        const firstRun = simtradeModule.createPatternState();
+        const secondRun = simtradeModule.createPatternState();
+
+        await simtradeModule.default.isAdd(dayrpts, 5, firstRun);
+
+        expect(firstRun.isWpatton).toBeTrue();
+        expect(firstRun.iCountW).toBe(1);
+        expect(secondRun.isWpatton).toBeFalse();
+        expect(secondRun.iCountW).toBe(0);
+    });
+
+    it('resets iCountW after the W follow-up window.', async () => {
+        const simtradeModule = loadSimtrade();
+        const dayrpts = makeSeries([
+            { close: 10, rsi7: 44, rsi14: 44 },
+            { close: 10, rsi7: 44, rsi14: 44 },
+            { close: 10, rsi7: 44, rsi14: 44 },
+            { close: 10, rsi7: 44, rsi14: 44 },
+            { close: 10, rsi7: 44, rsi14: 44 },
+            { close: 10, rsi7: 44, rsi14: 44 },
+        ]);
+        const state = simtradeModule.createPatternState();
+        state.isWpatton = true;
+        state.iCountW = 2;
+
+        const result = await simtradeModule.default.isAdd(dayrpts, 5, state);
+
+        expect(result).toBeFalse();
+        expect(state.iCountW).toBe(0);
+        expect(state.isWpatton).toBeFalse();
+    });
+});
+
+describe('simtrade-service findW()', () => {
+    it('sorts day reports chronologically before detecting a W pattern.', async () => {
+        const simtradeModule = loadSimtrade();
+        const endDate = new Date(2024, 0, 9, 8);
+        const candidate = makeDayRpt({
+            code: 'sz000001',
+            day: new Date(2024, 0, 8, 8),
+            close: 16,
+            avg: 16,
+            rsi7: 25,
+            rsi14: 22,
+        });
+        const history = makeSeries([
+            { close: 13, rsi7: 25, rsi14: 30 },
+            { close: 12, rsi7: 10, rsi14: 18 },
+            { close: 13, rsi7: 28, rsi14: 24 },
+            { close: 12.4, rsi7: 15, rsi14: 19 },
+            { close: 12.7, rsi7: 20, rsi14: 20 },
+            { close: 13.2, rsi7: 55, rsi14: 40 },
+        ]);
+        const tradingDays = [2, 3, 4, 5, 8, 9];
+        history.forEach((element, index) => {
+            element.ReportDay = new Date(2024, 0, tradingDays[index], 8);
+        });
+        const descendingHistory = [...history].reverse();
+
+        spyOn(tencentService, 'isHoliday').and.callFake(async () => false);
+        spyOn(dayrptService, 'getDayrptByReportDay').and.returnValue(Promise.resolve([candidate]));
+        spyOn(dayrptService, 'getDayrptByReportDay2').and.returnValue(Promise.resolve(descendingHistory));
+
+        const result = await simtradeModule.default.findW(endDate);
+
+        expect(result.length).toBe(1);
+        expect(result[0].stockcode).toBe('sz000001');
+        expect(result[0].Type).toBe('W');
+        expect(result[0].eval).toBe('|10,28,15');
     });
 });
 
