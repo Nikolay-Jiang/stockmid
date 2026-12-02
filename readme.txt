@@ -354,6 +354,25 @@ npm run eval:w -- --start 2022-06-01 --end 2026-11-20 --refresh \
 - YZM 是盘前 08:15 生成，`same_open` 是当日开盘入场；`next_open` 是次日开盘入场。
 - 常用标签：`双强`、`双6`、`量价齐升`、`*5*`、`***`、`**4`、`2|双强`、`3|双强`、`4|双强`。
 
+## 新闻 regime（热榜情绪）
+
+> 完整说明见：`docs/news-regime.md`
+
+`news.blfrp.cn` 是自建的 TrendRadar 热榜聚合站，可作为**市场级情绪/风险偏好**指标
+（不做个股因子）。归档从 2026-03-03 起，每个交易日约 48 个半小时快照。
+
+```bash
+# 回填/补缺（每天 am / pm 两个快照）
+npm run sync:news -- --from 2026-03-03 --missing
+
+# 评估：T 日 pm 快照 -> T+1 开盘，目标为沪深300/中证1000
+npm run eval:news -- --start 2026-03-03 --end 2026-12-02 --horizon 1,3,5
+```
+
+指标：`risk_ratio`（风险词占比）、`attention`（出现次数和）、`breadth`（平台数）、
+`novelty`（NEW 占比）、`theme_*`（AI/机器人/航天等热度）。
+建表脚本：`prisma/schema_news.sql`。
+
 ## C 组合回测（影子盘账本）
 
 ```bash

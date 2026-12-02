@@ -14,7 +14,9 @@
     "sync:refdata": "NODE_OPTIONS=--max-old-space-size=2048 ./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/sync-refdata.ts",
     "eval:execution": "NODE_OPTIONS=--max-old-space-size=3072 ./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/eval-execution.ts",
     "test": "nodemon --config ./spec/nodemon.json",
-    "test:no-reloading": "./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./spec"
+    "test:no-reloading": "./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./spec",
+    "sync:news": "NODE_OPTIONS=--max-old-space-size=1024 ./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/sync-news.ts",
+    "eval:news": "NODE_OPTIONS=--max-old-space-size=2048 ./node_modules/.bin/ts-node --files -r tsconfig-paths/register ./src/tools/eval-news.ts"
   },
   "nodemonConfig": {
     "watch": [
