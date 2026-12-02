@@ -4,7 +4,18 @@ import { detectWv2ForDate, matchesWv2Filter } from './wv2';
 import { detectLegacyWForDate } from './w-legacy';
 import { computeFactor } from './factors';
 import type { FactorName } from './factor-names';
-import { BarSeries, ChunkData, LoadedCalendar, isIndexCode, loadCalendar, loadChunk, loadPredictions } from './data-loader';
+import {
+    BarSeries,
+    ChunkData,
+    LoadedCalendar,
+    addDays,
+    isIndexCode,
+    loadCalendar,
+    loadChunk,
+    loadPredictions,
+} from './data-loader';
+import { loadNewsDaily } from '@repos/news-repo';
+import { buildNewsRegimeSeries } from '../news/regime';
 import {
     avgLoss,
     avgWin,
@@ -140,6 +151,9 @@ export async function evaluateSignals(config: EvalConfig, options: EvaluateOptio
     let v2FilterPass = 0;
     let q5FilterInput = 0;
     let q5FilterPass = 0;
+    let newsFilterInput = 0;
+    let newsFilterPass = 0;
+    const newsRegime = config.newsRegimeSide === 'all' ? null : await loadNewsRegime(config);
     const q5ThresholdCache = new Map<string, number | null>();
     if (config.includeSignals && !accumulators.has(detailConfigKey(config))) {
         warnings.push(`明细配置 ${detailConfigKey(config)} 不在本次评估配置中，signals 明细为空`);
@@ -200,6 +214,11 @@ export async function evaluateSignals(config: EvalConfig, options: EvaluateOptio
             if (config.v2Filter && !isRescan) {
                 v2FilterInput += rawDaySignals.length;
                 v2FilterPass += allDaySignals.length;
+            }
+            if (config.newsRegimeSide !== 'all') {
+                newsFilterInput += allDaySignals.length;
+                if (!passesNewsRegime(dayIndex, calendar, newsRegime, config)) { continue; }
+                newsFilterPass += allDaySignals.length;
             }
             const market = chunk.marketByDate.get(date);
             const regime = market?.regime ?? 'unknown';
@@ -306,6 +325,15 @@ export async function evaluateSignals(config: EvalConfig, options: EvaluateOptio
     }
     if (config.q5Factors.length > 0) {
         warnings.push(`Q5 filter (${config.q5Mode}, q=${config.q5Quantile}, ${config.q5Factors.join(',')}): 保留 ${q5FilterPass}/${q5FilterInput} 条（${q5FilterInput > 0 ? round(q5FilterPass / q5FilterInput * 100, 2) : 0}%）`);
+    }
+    if (config.newsRegimeSide !== 'all') {
+        if (!newsRegime) {
+            warnings.push('新闻 regime 过滤已启用，但没有可用的 t_NewsDaily 数据，已按不过滤处理');
+        } else {
+            warnings.push(`新闻 regime(${config.newsRegimeSide}, q=${config.newsRegimeQuantile}, `
+                + `${config.newsSnapshot}, T-1): 保留 ${newsFilterPass}/${newsFilterInput} 条（`
+                + `${newsFilterInput > 0 ? round(newsFilterPass / newsFilterInput * 100, 2) : 0}%）`);
+        }
     }
     const summary = finalizeSummary(accumulators, config, benchmarkStore);
     const recommendation = buildRecommendation(summary, config);
@@ -1247,4 +1275,39 @@ function addMonths(day: string, months: number): string {
     return date.toISOString().slice(0, 10);
 }
 
+interface NewsRegimeContext {
+    values: Map<string, number>;
+    threshold: number;
+}
 
+async function loadNewsRegime(config: EvalConfig): Promise<NewsRegimeContext | null> {
+    const daily = await loadNewsDaily(
+        addDays(config.startDay, -15),
+        config.endDay,
+        config.newsSnapshot,
+    );
+    const series = buildNewsRegimeSeries(daily, config.startDay, config.endDay);
+    if (series.size === 0) { return null; }
+    const scores = [...series.values()].map(point => point.score).sort((a, b) => a - b);
+    return {
+        values: new Map([...series.entries()].map(([date, point]) => [date, point.score])),
+        threshold: quantile(scores, config.newsRegimeQuantile),
+    };
+}
+
+/** 用 T-1 的新闻 regime 判断当天是否允许交易；数据缺失时保留。 */
+function passesNewsRegime(
+    dayIndex: number,
+    calendar: LoadedCalendar,
+    context: NewsRegimeContext | null,
+    config: EvalConfig,
+): boolean {
+    if (!context) { return true; }
+    const prevDate = calendar.calendar[dayIndex - 1];
+    if (!prevDate) { return true; }
+    const value = context.values.get(prevDate);
+    if (value == null) { return true; }
+    return config.newsRegimeSide === 'high'
+        ? value >= context.threshold
+        : value <= context.threshold;
+}

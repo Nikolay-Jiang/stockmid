@@ -53,6 +53,9 @@ export function createConfig(partial: Partial<EvalConfig>): EvalConfig {
         q5Quantile: partial.q5Quantile ?? 0.2,
         q5Mode: partial.q5Mode ?? 'any',
         q5MinPrice: partial.q5MinPrice ?? 15,
+        newsRegimeSide: partial.newsRegimeSide ?? 'all',
+        newsRegimeQuantile: partial.newsRegimeQuantile ?? 0.5,
+        newsSnapshot: partial.newsSnapshot ?? 'pm',
 
         positionSize: partial.positionSize ?? 20000,
         commissionRate: partial.commissionRate ?? 0.0001854,
@@ -117,6 +120,16 @@ export function createConfig(partial: Partial<EvalConfig>): EvalConfig {
     if (!(config.q5MinPrice > 0)) {
         throw new Error('q5MinPrice must be positive');
     }
+    if (config.newsRegimeSide !== 'all' && config.newsRegimeSide !== 'high'
+        && config.newsRegimeSide !== 'low') {
+        throw new Error('newsRegimeSide must be all, high or low');
+    }
+    if (!(config.newsRegimeQuantile > 0 && config.newsRegimeQuantile < 1)) {
+        throw new Error('newsRegimeQuantile must be between 0 and 1');
+    }
+    if (config.newsSnapshot !== 'am' && config.newsSnapshot !== 'pm') {
+        throw new Error('newsSnapshot must be am or pm');
+    }
     if (!ALL_RANK_BY.includes(config.detailRankBy)) {
         throw new Error(`unknown detailRankBy: ${config.detailRankBy}`);
     }
@@ -151,6 +164,9 @@ export function configHash(config: EvalConfig): string {
         q5Quantile: config.q5Quantile,
         q5Mode: config.q5Mode,
         q5MinPrice: config.q5MinPrice,
+        newsRegimeSide: config.newsRegimeSide,
+        newsRegimeQuantile: config.newsRegimeQuantile,
+        newsSnapshot: config.newsSnapshot,
         positionSize: config.positionSize,
         commissionRate: config.commissionRate,
         minCommission: config.minCommission,

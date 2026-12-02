@@ -367,6 +367,12 @@ npm run sync:news -- --from 2026-03-03 --missing
 
 # 评估：T 日 pm 快照 -> T+1 开盘，目标为沪深300/中证1000
 npm run eval:news -- --start 2026-03-03 --end 2026-12-02 --horizon 1,3,5
+
+# 叠加到 W 评估：用 T-1 的 news_regime 过滤（high/low，默认 all 不过滤）
+# 实验结论：low 过滤把同池超额从 +0.85% 提到 +1.57%，但绝对收益仍为负
+npm run eval:w -- --start 2026-03-03 --end 2026-12-01 --refresh \
+  --entry afternoon_close,next_open --horizon 5,7 --exit fixed \
+  --rank none,rsi7_low --topk 0,1 --news-regime low
 ```
 
 指标：`risk_ratio`（风险词占比）、`attention`（出现次数和）、`breadth`（平台数）、

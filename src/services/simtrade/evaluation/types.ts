@@ -65,6 +65,13 @@ export interface EvalConfig {
     /** 计算 Q5 阈值时的最低股价，默认 15 */
     q5MinPrice: number;
 
+    /** 新闻 regime 过滤：all=不过滤；high=只做高分区；low=只做低分区 */
+    newsRegimeSide: 'all' | 'high' | 'low';
+    /** 分位阈值，默认 0.5（中位数） */
+    newsRegimeQuantile: number;
+    /** 使用哪个快照，默认 pm；过滤时取 T-1 的该快照 */
+    newsSnapshot: 'am' | 'pm';
+
     // 成本
     positionSize: number;
     commissionRate: number;

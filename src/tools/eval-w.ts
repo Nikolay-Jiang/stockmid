@@ -37,6 +37,9 @@ const optionDefinitions = [
     { name: 'q5-quantile', type: Number },
     { name: 'q5-mode', type: String },
     { name: 'q5-min-price', type: Number },
+    { name: 'news-regime', type: String },
+    { name: 'news-quantile', type: Number },
+    { name: 'news-snapshot', type: String },
     { name: 'detail-rank', type: String },
     { name: 'detail-topk', type: Number },
     { name: 'type', type: String },
@@ -86,6 +89,9 @@ interface Options {
     'q5-quantile'?: number;
     'q5-mode'?: string;
     'q5-min-price'?: number;
+    'news-regime'?: string;
+    'news-quantile'?: number;
+    'news-snapshot'?: string;
     'detail-rank'?: string;
     'detail-topk'?: number;
     type?: string;
@@ -213,6 +219,9 @@ function buildConfig(options: Options): Partial<EvalConfig> {
         q5Quantile: options['q5-quantile'],
         q5Mode: (options['q5-mode'] ?? 'any') as 'any' | 'all',
         q5MinPrice: options['q5-min-price'],
+        newsRegimeSide: (options['news-regime'] ?? 'all') as 'all' | 'high' | 'low',
+        newsRegimeQuantile: options['news-quantile'],
+        newsSnapshot: (options['news-snapshot'] ?? 'pm') as 'am' | 'pm',
         positionSize: options.position,
         commissionRate: options.commission,
         minCommission: options['min-commission'],
@@ -278,6 +287,8 @@ function printUsage(): void {
     logger.info('  --memo-match any|all，默认 any');
     logger.info('  --q5-filter  逗号分隔的因子名，剔除 T-1 处于全市场 Q5 的信号，例如 rev_20,price_low');
     logger.info('  --q5-quantile 默认 0.2；--q5-mode any|all，默认 any；--q5-min-price 默认 15');
+    logger.info('  --news-regime all|high|low：用 T-1 新闻 regime 过滤（默认 all）');
+    logger.info('  --news-quantile 分位阈值，默认 0.5；--news-snapshot am|pm，默认 pm');
     logger.info('  --detail-rank / --detail-topk 明细配置');
     logger.info('  --type       默认 W');
     logger.info('  --position   单笔本金，默认 20000');

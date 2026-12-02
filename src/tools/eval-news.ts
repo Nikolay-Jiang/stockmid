@@ -6,6 +6,7 @@ import logger from 'jet-logger';
 import { Prisma } from '@prisma/client';
 import prisma from '@repos/prisma';
 import { loadNewsDaily } from '@repos/news-repo';
+import { buildNewsRegimeSeries } from '@services/simtrade/news/regime';
 
 dotenv.config();
 
@@ -114,8 +115,8 @@ async function main(): Promise<void> {
     const start = options.start ?? firstDate;
 
     const series = await loadIndexSeries(start, end);
-    const samples = buildSamples(news, series, start, end, horizons);
-    addComposite(samples);
+    const regime = buildNewsRegimeSeries(news, start, end);
+    const samples = buildSamples(news, series, start, end, horizons, regime);
     if (samples.length === 0) {
         throw new Error('没有可评估的样本，请检查新闻日期与指数数据是否对齐');
     }
@@ -163,6 +164,7 @@ function buildSamples(
     start: string,
     end: string,
     horizons: number[],
+    regime: Map<string, { score: number; attentionAvg: number }>,
 ): Sample[] {
     const hs300 = series.get('sh000300') ?? [];
     const hs300Position = new Map<string, number>();
@@ -199,32 +201,15 @@ function buildSamples(
             }
         }
         if (!hasReturn) { continue; }
-        samples.push({ date, metrics: deriveMetrics(metrics), returns });
+        const enriched = deriveMetrics(metrics);
+        const point = regime.get(date);
+        if (point) {
+            enriched.news_regime = point.score;
+            enriched.attention_avg = point.attentionAvg;
+        }
+        samples.push({ date, metrics: enriched, returns });
     }
     return samples;
-}
-
-/** 综合评分：z(每条平均出现次数) - z(NEW 占比)，越高越偏 risk-on。 */
-function addComposite(samples: Sample[]): void {
-    const attention = samples
-        .map(sample => sample.metrics.attention_avg)
-        .filter(value => Number.isFinite(value));
-    const novelty = samples
-        .map(sample => sample.metrics.novelty)
-        .filter(value => Number.isFinite(value));
-    if (attention.length < 20 || novelty.length < 20) { return; }
-    const attentionMean = mean(attention);
-    const attentionStd = std(attention);
-    const noveltyMean = mean(novelty);
-    const noveltyStd = std(novelty);
-    if (attentionStd <= 0 || noveltyStd <= 0) { return; }
-    for (const sample of samples) {
-        const a = sample.metrics.attention_avg;
-        const n = sample.metrics.novelty;
-        if (!Number.isFinite(a) || !Number.isFinite(n)) { continue; }
-        sample.metrics.news_regime = (a - attentionMean) / attentionStd
-            - (n - noveltyMean) / noveltyStd;
-    }
 }
 
 /** 派生指标：把注意力换算成「每条平均出现次数」和「每分钟出现次数」。 */
@@ -375,13 +360,6 @@ function pearson(a: number[], b: number[]): number {
 function tStat(correlation: number, n: number): number {
     if (n <= 2 || Math.abs(correlation) >= 1) { return 0; }
     return correlation * Math.sqrt((n - 2) / (1 - correlation * correlation));
-}
-
-function std(values: number[]): number {
-    if (values.length < 2) { return 0; }
-    const avg = mean(values);
-    const variance = values.reduce((sum, value) => sum + (value - avg) ** 2, 0);
-    return Math.sqrt(variance / (values.length - 1));
 }
 
 function mean(values: number[]): number {

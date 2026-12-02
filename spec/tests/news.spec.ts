@@ -1,9 +1,11 @@
 import {
+    buildNewsRegimeSeries,
     computeNewsMetrics,
     metricsToRows,
     parseNewsSnapshot,
     titleHash,
 } from '@services/simtrade/news';
+import { configHash, createConfig } from '@services/simtrade/evaluation';
 import { pickSnapshot } from '@repos/news-repo';
 
 function item(options: {
@@ -121,5 +123,47 @@ describe('snapshot selection', () => {
     it('falls back to the earliest snapshot when all are after the cutoff.', () => {
         expect(pickSnapshot(['11-03', '11-32'], 10 * 60 + 5)).toBe('11-03');
         expect(pickSnapshot([], 600)).toBeNull();
+    });
+});
+
+describe('news regime score', () => {
+    it('scores persistent topics positive and new-topic bursts negative.', () => {
+        const daily = new Map<string, Record<string, number>>();
+        for (let index = 0; index < 20; index++) {
+            const date = `2026-03-${String(index + 1).padStart(2, '0')}`;
+            const persistent = index < 10;
+            daily.set(date, {
+                items: 100,
+                attention: persistent ? 2000 : 500,
+                novelty: persistent ? 0.05 : 0.5,
+            });
+        }
+        const series = buildNewsRegimeSeries(daily);
+        expect(series.size).toBe(20);
+        expect(series.get('2026-03-01')!.score).toBeGreaterThan(0);
+        expect(series.get('2026-03-20')!.score).toBeLessThan(0);
+    });
+
+    it('returns empty when there are too few days.', () => {
+        expect(buildNewsRegimeSeries(new Map()).size).toBe(0);
+    });
+});
+
+describe('news regime config', () => {
+    it('changes the eval hash when the news filter changes.', () => {
+        const base = createConfig({ startDay: '2026-03-03', endDay: '2026-12-01' });
+        const high = createConfig({
+            startDay: '2026-03-03', endDay: '2026-12-01', newsRegimeSide: 'high',
+        });
+        expect(configHash(base)).not.toBe(configHash(high));
+    });
+
+    it('validates the quantile and snapshot.', () => {
+        expect(() => createConfig({
+            startDay: '2026-03-03', endDay: '2026-12-01', newsRegimeQuantile: 1.5,
+        })).toThrow();
+        expect(() => createConfig({
+            startDay: '2026-03-03', endDay: '2026-12-01', newsSnapshot: 'noon' as 'pm',
+        })).toThrow();
     });
 });
