@@ -12,6 +12,7 @@ import analysisRouter from './analysis-router';
 import simRouter from './simtrade';
 import preRouter from './predict-router';
 import qwen from './qwen-router';
+import newsRouter from './news-router';
 import { adminMw } from './middleware';
 
 
@@ -31,7 +32,8 @@ apiRouter.use('/stockname', stocknameRouter);//股票名称
 apiRouter.use('/analysis', analysisRouter);//分析
 apiRouter.use('/sim', simRouter);//模拟
 apiRouter.use('/predict', preRouter);//预测
-apiRouter.use('/ai', qwen);//AI
+apiRouter.use('/ai', qwen);
+apiRouter.use('/news', newsRouter);//AI
 
 // Export default
 export default apiRouter;
