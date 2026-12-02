@@ -39,7 +39,7 @@ export class StockNotFoundError extends CustomError {
     public static readonly HttpStatus = HttpStatusCodes.NOT_FOUND;
 
     constructor() {
-        super(UserNotFoundError.Msg, UserNotFoundError.HttpStatus);
+        super(StockNotFoundError.Msg, StockNotFoundError.HttpStatus);
     }
 }
 

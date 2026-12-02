@@ -1,76 +1,192 @@
 import logger from 'jet-logger';
+import {
+    AI_MAX_OUTPUT_TOKENS,
+    AI_REASONING_EFFORT,
+    AI_TEMPERATURE,
+    AI_TIMEOUT_MS,
+} from '@shared/constants/ai-constants';
 
-const BASE_URL = 'https://dashscope.aliyuncs.com/api/v2/apps/protocols/compatible-mode/v1';
-const API_KEY = process.env.DASHSCOPE_API_KEY || '';
-const TIMEOUT = 120000;
+const DEFAULT_BASE_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
 
-const SYSTEM_PROMPT = "你现在是一名商业数据分析师,你精通数据分析方法和工具，能够从大量数据中提取出有价值的商业洞察。你对业务运营有深入的理解，并能提供数据驱动的优化建议。请在这个角色下为我解答以下问题。";
-
-function extractOutputText(data: any): string | null {
-    if (!data.output || !Array.isArray(data.output)) {
-        return null;
-    }
-    const messageOutput = data.output.find((item: any) => item.type === 'message');
-    if (!messageOutput || !messageOutput.content || !Array.isArray(messageOutput.content)) {
-        return null;
-    }
-    const textContent = messageOutput.content.find((item: any) => item.type === 'output_text');
-    return textContent?.text || null;
+export interface CallQwenOptions {
+    model: string;
+    systemPrompt: string;
+    timeoutMs?: number;
+    maxOutputTokens?: number;
+    temperature?: number;
+    reasoningEffort?: string;
 }
 
-async function callQwen(prompt: string): Promise<string | null> {
+export interface CallQwenResult {
+    content: string;
+    usage: Record<string, unknown> | null;
+    webSearchCount: number;
+}
+
+class QwenApiError extends Error {
+    public readonly status: number | null;
+    public readonly retryable: boolean;
+
+    constructor(message: string, status: number | null = null, retryable = false) {
+        super(message);
+        this.name = 'QwenApiError';
+        this.status = status;
+        this.retryable = retryable;
+    }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function extractOutputText(data: unknown): string | null {
+    if (!isRecord(data)) {
+        return null;
+    }
+    if (typeof data.output_text === 'string' && data.output_text.trim()) {
+        return data.output_text;
+    }
+    if (!Array.isArray(data.output)) {
+        return null;
+    }
+    const parts: string[] = [];
+    for (const item of data.output) {
+        if (!isRecord(item) || item.type !== 'message' || !Array.isArray(item.content)) {
+            continue;
+        }
+        for (const content of item.content) {
+            const isOutputText = isRecord(content) && content.type === 'output_text';
+            if (isOutputText && typeof content.text === 'string') {
+                parts.push(content.text);
+            }
+        }
+    }
+    return parts.length > 0 ? parts.join('\n') : null;
+}
+
+function extractWebSearchCount(data: unknown): number {
+    if (!isRecord(data)) {
+        return 0;
+    }
+    const tools = data.x_tools;
+    if (isRecord(tools) && isRecord(tools.web_search)
+        && typeof tools.web_search.count === 'number') {
+        return tools.web_search.count;
+    }
+    if (Array.isArray(data.output)) {
+        return data.output.filter(item => isRecord(item) && item.type === 'web_search_call').length;
+    }
+    return 0;
+}
+
+function extractUsage(data: unknown): Record<string, unknown> | null {
+    if (isRecord(data) && isRecord(data.usage)) {
+        return data.usage;
+    }
+    return null;
+}
+
+function sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function requestOnce(prompt: string, options: CallQwenOptions): Promise<CallQwenResult> {
+    const apiKey = (process.env.DASHSCOPE_API_KEY || '').trim();
+    if (!apiKey) {
+        throw new QwenApiError('DASHSCOPE_API_KEY 未配置', null, false);
+    }
+
+    const baseUrl = (process.env.DASHSCOPE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, '');
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), TIMEOUT);
+    const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs ?? AI_TIMEOUT_MS);
 
     try {
-        const response = await fetch(`${BASE_URL}/responses`, {
+        const response = await fetch(`${baseUrl}/responses`, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${API_KEY}`,
+                'Authorization': `Bearer ${apiKey}`,
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify({
-                model: 'qwen3.5-plus',
+                model: options.model,
                 input: [
-                    { role: 'system', content: SYSTEM_PROMPT },
-                    { role: 'user', content: prompt }
+                    { role: 'system', content: options.systemPrompt },
+                    { role: 'user', content: prompt },
                 ],
                 tools: [{ type: 'web_search' }],
-                temperature: 0.2,
+                temperature: options.temperature ?? AI_TEMPERATURE,
+                max_output_tokens: options.maxOutputTokens ?? AI_MAX_OUTPUT_TOKENS,
+                reasoning: { effort: options.reasoningEffort ?? AI_REASONING_EFFORT },
                 stream: false,
             }),
             signal: controller.signal,
         });
 
-        clearTimeout(timeoutId);
-
+        const responseText = await response.text();
         if (!response.ok) {
-            const errorText = await response.text();
-            logger.err(`API请求失败: ${response.status} - ${errorText}`);
-            throw new Error(`API请求失败: ${response.status}`);
+            const retryable = response.status === 429 || response.status >= 500;
+            throw new QwenApiError(
+                `Qwen API 请求失败: ${response.status} - ${responseText.slice(0, 300)}`,
+                response.status,
+                retryable,
+            );
         }
 
-        const data = await response.json();
-        const outputText = extractOutputText(data);
-        
-        if (!outputText) {
-            logger.err('API响应格式异常: 无法提取输出文本');
-            throw new Error('API响应格式异常');
+        let data: unknown;
+        try {
+            data = JSON.parse(responseText) as unknown;
+        } catch {
+            throw new QwenApiError('Qwen API 响应不是合法 JSON', response.status, true);
         }
 
-        return outputText;
+        const content = extractOutputText(data);
+        if (!content) {
+            throw new QwenApiError('Qwen API 响应中没有可用文本', response.status, true);
+        }
+
+        return {
+            content,
+            usage: extractUsage(data),
+            webSearchCount: extractWebSearchCount(data),
+        };
     } catch (error) {
-        clearTimeout(timeoutId);
-        if (error instanceof Error && error.name === 'AbortError') {
-            logger.err('API请求超时');
-            throw new Error('API请求超时');
+        if (error instanceof QwenApiError) {
+            throw error;
         }
-        const errMsg = error instanceof Error ? error.message : String(error);
-        logger.err(`API请求失败: ${errMsg}`);
-        throw error;
+        if (error instanceof Error && error.name === 'AbortError') {
+            throw new QwenApiError(
+                `Qwen API 请求超时（${options.timeoutMs ?? AI_TIMEOUT_MS}ms）`,
+                null,
+                false,
+            );
+        }
+        throw new QwenApiError(error instanceof Error ? error.message : String(error), null, true);
+    } finally {
+        clearTimeout(timeoutId);
     }
 }
 
+async function callQwen(prompt: string, options: CallQwenOptions): Promise<CallQwenResult> {
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            return await requestOnce(prompt, options);
+        } catch (error) {
+            lastError = error;
+            const retryable = error instanceof QwenApiError && error.retryable;
+            if (!retryable || attempt === 1) {
+                break;
+            }
+            const message = error instanceof Error ? error.message : String(error);
+            logger.warn(`[qwen-repo] ${options.model} 请求失败，准备重试: ${message}`);
+            await sleep(1500);
+        }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
 export default {
-    callQwen
+    callQwen,
 } as const;

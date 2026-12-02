@@ -8,6 +8,7 @@ import tencentstockService from '@services/tencentstock-service';
 import dayrptService from '@services/dayrpt-service';
 import analService from '@services/analysis-service';
 import qwenService from '@services/qwen-service';
+import { AiAnalysisResponse } from '@services/ai-analysis/types';
 import daylogService from '@services/daylog-service';
 import loginAgent from '../support/login-agent';
 import * as middleware from '@routes/middleware';
@@ -205,14 +206,61 @@ describe('misc-modules', () => {
 
         describe('GET /callds/:stockcode', () => {
 
-            it('should return AI analysis content', (done) => {
+            it('should return AI analysis content for both models', (done) => {
                 const mockContent = '根据基本面分析，该股票估值合理...';
-                spyOn(qwenService, 'getds').and.returnValue(Promise.resolve(mockContent as any));
+                const mockResult: AiAnalysisResponse = {
+                    status: 'ready',
+                    dscontent: mockContent,
+                    dataAsOf: '2026-12-02',
+                    generatedAt: '2026-12-02T10:00:00.000Z',
+                    reports: [
+                        {
+                            model: 'qwen4-max',
+                            label: 'Qwen4-Max',
+                            status: 'ready',
+                            content: mockContent,
+                            generatedAt: '2026-12-02T10:00:00.000Z',
+                            dataAsOf: '2026-12-02',
+                            durationMs: 36000,
+                            error: null,
+                        },
+                        {
+                            model: 'deepseek-v4.1-flash',
+                            label: 'DeepSeek-V4.1-Flash',
+                            status: 'ready',
+                            content: 'DeepSeek 对照报告...',
+                            generatedAt: '2026-12-02T10:00:00.000Z',
+                            dataAsOf: '2026-12-02',
+                            durationMs: 19000,
+                            error: null,
+                        },
+                    ],
+                };
+                spyOn(qwenService, 'getAnalysis').and.returnValue(Promise.resolve(mockResult));
 
                 agent.get(`${aiPath}/callds/sz000001`)
                     .end((err: Error, res: Response) => {
                         expect(res.status).toBe(OK);
                         expect(res.body.dscontent).toBe(mockContent);
+                        expect(res.body.reports.length).toBe(2);
+                        expect(res.body.reports[0].model).toBe('qwen4-max');
+                        done();
+                    });
+            });
+
+            it('should reject invalid stock code', (done) => {
+                agent.get(`${aiPath}/callds/invalid-code`)
+                    .end((err: Error, res: Response) => {
+                        expect(res.status).toBe(BAD_REQUEST);
+                        expect(res.body.error).toBeDefined();
+                        done();
+                    });
+            });
+
+            it('should reject path traversal stock code', (done) => {
+                agent.get(`${aiPath}/callds/..%2F..%2Fetc%2Fpasswd`)
+                    .end((err: Error, res: Response) => {
+                        expect(res.status).toBe(BAD_REQUEST);
                         done();
                     });
             });

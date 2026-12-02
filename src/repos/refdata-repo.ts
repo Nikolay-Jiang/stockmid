@@ -634,3 +634,30 @@ export async function loadRefDataRaw(): Promise<LoadedRefDataRaw> {
         stCodes: new Set(stRows.map(row => row.StockCode)),
     };
 }
+
+export interface StockSectorEntry {
+    sectorType: string;
+    sectorCode: string;
+    sectorName: string;
+    sectorLevel: number | null;
+}
+
+/**
+ * 读取单只股票当前的行业/板块归属，供 AI 分析上下文使用。
+ */
+export async function getStockSectors(stockCode: string): Promise<StockSectorEntry[]> {
+    const rows = await prisma.$queryRaw<Array<{
+        SectorType: string; SectorCode: string; SectorName: string; SectorLevel: unknown;
+    }>>(Prisma.sql`
+        SELECT SectorType, SectorCode, SectorName, SectorLevel
+        FROM t_StockSector
+        WHERE StockCode = ${stockCode} AND OutDate IS NULL
+        ORDER BY SectorType ASC, SectorLevel ASC, SectorCode ASC
+    `);
+    return rows.map(row => ({
+        sectorType: row.SectorType,
+        sectorCode: row.SectorCode,
+        sectorName: row.SectorName,
+        sectorLevel: toNumber(row.SectorLevel),
+    }));
+}
