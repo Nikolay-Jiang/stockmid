@@ -1,5 +1,5 @@
 import { buildNewsRegimeSeries } from '@services/simtrade/news/regime';
-import { findLatestNewsSnapshot, loadNewsDaily } from '@repos/news-repo';
+import { findLatestNewsSnapshot, loadNewsDaily, loadTradingDays } from '@repos/news-repo';
 
 export type NewsSnapshotType = 'auto' | 'am' | 'pm';
 
@@ -28,6 +28,7 @@ export type NewsTodaySummary = {
     snapshotMinute: number | null;
     isToday: boolean;
     stale: boolean;
+    isRestDay: boolean;
     metrics: NewsTodayMetrics | null;
     regime: NewsTodayRegime | null;
 };
@@ -43,6 +44,7 @@ export type NewsHistoryMetrics = {
 
 export type NewsHistoryPoint = {
     date: string;
+    isRestDay: boolean;
     metrics: NewsHistoryMetrics;
     regime: NewsTodayRegime | null;
 };
@@ -60,6 +62,7 @@ type NewsWindow = {
     dates: string[];
     series: Map<string, { score: number }>;
     scores: number[];
+    tradingDays: Set<string>;
     start: string | null;
     end: string | null;
 };
@@ -78,6 +81,22 @@ const beijingToday = (): string => {
 const shiftDay = (day: string, offset: number): string => {
     const time = Date.parse(`${day}T00:00:00Z`) + offset * 86400000;
     return new Date(time).toISOString().slice(0, 10);
+};
+
+const isWeekend = (day: string): boolean => {
+    const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+    return weekday === 0 || weekday === 6;
+};
+
+const isRestDayDate = (
+    day: string,
+    today: string,
+    tradingDays: Set<string>,
+): boolean => {
+    if (tradingDays.has(day)) return false;
+    // 今日行情报告可能尚未生成；工作日先不误判为休息日。
+    if (day === today) return isWeekend(day);
+    return true;
 };
 
 const toNumber = (value: unknown, fallback = 0): number => {
@@ -118,8 +137,11 @@ const loadNewsWindow = async (
 ): Promise<NewsWindow> => {
     const bufferDays = Math.max(days * 2, 90);
     const bufferStart = shiftDay(endDate, -bufferDays);
-    // 新闻舆情按自然日更新；不要把周末/节假日快照过滤掉。
-    const allDaily = await loadNewsDaily(bufferStart, endDate, snapshot);
+    // 新闻舆情按自然日更新；交易日历只用于标记休息日，不参与过滤。
+    const [allDaily, tradingDays] = await Promise.all([
+        loadNewsDaily(bufferStart, endDate, snapshot),
+        loadTradingDays(bufferStart, endDate),
+    ]);
     const filtered = allDaily;
     const dates = [...filtered.keys()].sort().slice(-days);
     const daily = new Map<string, Record<string, number>>();
@@ -135,7 +157,7 @@ const loadNewsWindow = async (
         ? buildNewsRegimeSeries(daily, start, end)
         : new Map<string, { score: number }>();
     const scores = [...series.values()].map(item => item.score);
-    return { daily, dates, series, scores, start, end };
+    return { daily, dates, series, scores, tradingDays, start, end };
 };
 
 const buildRegimeFromWindow = (
@@ -175,6 +197,7 @@ export const getTodayNewsSummary = async (
             snapshotMinute: null,
             isToday: false,
             stale: true,
+            isRestDay: isWeekend(today),
             metrics: null,
             regime: null,
         };
@@ -195,6 +218,7 @@ export const getTodayNewsSummary = async (
             : latest.minute,
         isToday: effectiveDate === today,
         stale: effectiveDate !== today,
+        isRestDay: isRestDayDate(effectiveDate, today, window.tradingDays),
         metrics,
         regime,
     };
@@ -229,6 +253,7 @@ export const getNewsHistory = async (daysInput = 60): Promise<NewsHistorySummary
         if (!metrics) { continue; }
         points.push({
             date,
+            isRestDay: isRestDayDate(date, today, window.tradingDays),
             metrics: {
                 items: metrics.items,
                 novelty: metrics.novelty,
