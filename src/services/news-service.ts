@@ -1,5 +1,5 @@
 import { buildNewsRegimeSeries } from '@services/simtrade/news/regime';
-import { findLatestNewsSnapshot, loadNewsDaily, loadTradingDays } from '@repos/news-repo';
+import { findLatestNewsSnapshot, loadNewsDaily } from '@repos/news-repo';
 
 export type NewsSnapshotType = 'auto' | 'am' | 'pm';
 
@@ -118,11 +118,9 @@ const loadNewsWindow = async (
 ): Promise<NewsWindow> => {
     const bufferDays = Math.max(days * 2, 90);
     const bufferStart = shiftDay(endDate, -bufferDays);
+    // 新闻舆情按自然日更新；不要把周末/节假日快照过滤掉。
     const allDaily = await loadNewsDaily(bufferStart, endDate, snapshot);
-    const tradingDays = await loadTradingDays(bufferStart, endDate);
-    const filtered = new Map(
-        [...allDaily.entries()].filter(([date]) => tradingDays.size === 0 || tradingDays.has(date)),
-    );
+    const filtered = allDaily;
     const dates = [...filtered.keys()].sort().slice(-days);
     const daily = new Map<string, Record<string, number>>();
     for (const date of dates) {

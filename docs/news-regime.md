@@ -156,10 +156,10 @@ npm run eval:w -- ... --news-regime low
 在 `192.168.3.48` 的 crontab 增加：
 
 ```cron
-# 交易日 15:40 抓取当天新闻快照（pm 快照 15:32 已生成）
-40 15 * * 1-5 cd /home/stockmid && npm run sync:news -- --today >> /var/log/stockmid-news.log 2>&1
-# 每周六 03:10 补缺失日期
-10 3 * * 6 cd /home/stockmid && npm run sync:news -- --from 2026-03-03 --missing >> /var/log/stockmid-news.log 2>&1
+# 每日 15:40 抓取当天新闻快照（pm 快照 15:32 已生成）
+40 15 * * * cd /home/stockmid && npm run sync:news -- --today >> /var/log/stockmid-news.log 2>&1
+# 每日 03:10 补齐缺失日期
+10 3 * * * cd /home/stockmid && npm run sync:news -- --from 2026-03-03 --missing >> /var/log/stockmid-news.log 2>&1
 ```
 
 ## 七、限制
