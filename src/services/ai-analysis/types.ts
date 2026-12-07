@@ -1,4 +1,4 @@
-import { AiModel } from '@shared/constants/ai-constants';
+import { AiModel, AiProvider } from '@shared/constants/ai-constants';
 
 export type AiReportStatus = 'ready' | 'generating' | 'failed';
 export type AiAnalysisStatus = 'ready' | 'partial' | 'generating' | 'failed';
@@ -6,6 +6,9 @@ export type AiAnalysisStatus = 'ready' | 'partial' | 'generating' | 'failed';
 export interface AiReport {
     model: AiModel;
     label: string;
+    provider: AiProvider;
+    fallback: boolean;
+    fallbackReason: string | null;
     status: AiReportStatus;
     content: string | null;
     generatedAt: string | null;
@@ -28,6 +31,7 @@ export interface BuiltContext {
     stockName: string;
     industry: string;
     dataAsOf: string;
+    analysisDate: string;
     text: string;
 }
 
@@ -36,4 +40,15 @@ export interface CachedReport {
     generatedAt: string;
     dataAsOf: string | null;
     durationMs: number | null;
+    provider: AiProvider;
+    fallback: boolean;
+    fallbackReason: string | null;
+}
+
+export interface GeneratedReport {
+    content: string;
+    provider: AiProvider;
+    fallback: boolean;
+    fallbackReason: string | null;
+    durationMs: number;
 }

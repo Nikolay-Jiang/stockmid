@@ -217,6 +217,9 @@ describe('misc-modules', () => {
                         {
                             model: 'qwen4-max',
                             label: 'Qwen4-Max',
+                            provider: 'opencode-go',
+                            fallback: false,
+                            fallbackReason: null,
                             status: 'ready',
                             content: mockContent,
                             generatedAt: '2026-12-02T10:00:00.000Z',
@@ -227,6 +230,9 @@ describe('misc-modules', () => {
                         {
                             model: 'deepseek-v4.1-flash',
                             label: 'DeepSeek-V4.1-Flash',
+                            provider: 'opencode-go',
+                            fallback: false,
+                            fallbackReason: null,
                             status: 'ready',
                             content: 'DeepSeek 对照报告...',
                             generatedAt: '2026-12-02T10:00:00.000Z',

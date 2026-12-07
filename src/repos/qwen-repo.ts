@@ -91,9 +91,13 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function requestOnce(prompt: string, options: CallQwenOptions): Promise<CallQwenResult> {
-    const apiKey = (process.env.DASHSCOPE_API_KEY || '').trim();
+    const apiKey = (
+        process.env.ALIYUN_API_KEY
+        || process.env.DASHSCOPE_API_KEY
+        || ''
+    ).trim();
     if (!apiKey) {
-        throw new QwenApiError('DASHSCOPE_API_KEY 未配置', null, false);
+        throw new QwenApiError('ALIYUN_API_KEY / DASHSCOPE_API_KEY 未配置', null, false);
     }
 
     const baseUrl = (process.env.DASHSCOPE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, '');

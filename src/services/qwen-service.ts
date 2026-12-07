@@ -1,15 +1,18 @@
 import logger from 'jet-logger';
-import qwenRepo from '@repos/qwen-repo';
 import {
+    AI_CACHE_TTL_MS,
     AI_FAILURE_COOLDOWN_MS,
+    AI_FALLBACK_CACHE_TTL_MS,
     AI_MODEL_IDS,
     AI_MODEL_LABELS,
     AI_PRIMARY_MODEL,
+    AI_PRIMARY_PROVIDER,
     AiModel,
+    AiProvider,
 } from '@shared/constants/ai-constants';
 import { buildContext } from './ai-analysis/context';
-import { writeCachedReport, readCachedReport } from './ai-analysis/cache';
-import { buildUserPrompt, SYSTEM_PROMPT } from './ai-analysis/prompt';
+import { readCachedReport, writeCachedReport } from './ai-analysis/cache';
+import { generateReport } from './ai-analysis/provider';
 import { AiAnalysisResponse, AiReport, BuiltContext, CachedReport } from './ai-analysis/types';
 
 const generatingTasks = new Set<string>();
@@ -17,14 +20,39 @@ const failures = new Map<string, { at: number; error: string }>();
 
 const taskKey = (code: string, model: AiModel): string => `${code}:${model}`;
 
-function hasApiKey(): boolean {
-    return Boolean((process.env.DASHSCOPE_API_KEY || '').trim());
+function configuredPrimaryProvider(): AiProvider {
+    const value = (process.env.AI_PRIMARY_PROVIDER || AI_PRIMARY_PROVIDER).toLowerCase();
+    return value === 'dashscope' ? 'dashscope' : 'opencode-go';
+}
+
+function hasAnyApiKey(): boolean {
+    return Boolean(
+        (process.env.OPENCODE_GO_API_KEY || '').trim()
+        || (process.env.ALIYUN_API_KEY || '').trim()
+        || (process.env.DASHSCOPE_API_KEY || '').trim(),
+    );
+}
+
+async function readCachedForModel(code: string, model: AiModel): Promise<CachedReport | null> {
+    if (configuredPrimaryProvider() === 'dashscope') {
+        const dashscopeCache = await readCachedReport(code, model, 'dashscope', AI_CACHE_TTL_MS);
+        if (dashscopeCache) {
+            return dashscopeCache;
+        }
+        return readCachedReport(code, model, 'opencode-go', AI_CACHE_TTL_MS);
+    }
+
+    const goCache = await readCachedReport(code, model, 'opencode-go', AI_CACHE_TTL_MS);
+    if (goCache) {
+        return goCache;
+    }
+    return readCachedReport(code, model, 'dashscope', AI_FALLBACK_CACHE_TTL_MS);
 }
 
 async function readAllCached(code: string): Promise<Map<AiModel, CachedReport | null>> {
     const entries = await Promise.all(AI_MODEL_IDS.map(
         async (model): Promise<[AiModel, CachedReport | null]> => {
-            return [model, await readCachedReport(code, model)];
+            return [model, await readCachedForModel(code, model)];
         },
     ));
     return new Map(entries);
@@ -37,26 +65,24 @@ function startGeneration(code: string, model: AiModel, context: BuiltContext): v
     }
     generatingTasks.add(key);
     failures.delete(key);
-    const startedAt = Date.now();
 
     void (async () => {
         try {
             logger.info(`[qwen-service] 开始生成: ${code} ${model}`);
-            const result = await qwenRepo.callQwen(buildUserPrompt(context), {
-                model,
-                systemPrompt: SYSTEM_PROMPT,
-            });
-            const durationMs = Date.now() - startedAt;
-            await writeCachedReport(code, model, result.content, {
+            const result = await generateReport(code, model, context);
+            await writeCachedReport(code, model, result.provider, result.content, {
                 code,
                 model,
+                provider: result.provider,
+                fallback: result.fallback,
+                fallbackReason: result.fallbackReason,
                 generatedAt: new Date().toISOString(),
                 dataAsOf: context.dataAsOf,
-                durationMs,
+                durationMs: result.durationMs,
             });
             logger.info(
-                `[qwen-service] 生成完成: ${code} ${model} ${durationMs}ms, `
-                + `searches=${result.webSearchCount}`,
+                `[qwen-service] 生成完成: ${code} ${model} provider=${result.provider} `
+                + `fallback=${result.fallback ? 'true' : 'false'} ${result.durationMs}ms`,
             );
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
@@ -68,11 +94,34 @@ function startGeneration(code: string, model: AiModel, context: BuiltContext): v
     })();
 }
 
+function emptyReport(
+    model: AiModel,
+    status: 'generating' | 'failed',
+    error: string | null,
+): AiReport {
+    return {
+        model,
+        label: AI_MODEL_LABELS[model],
+        provider: configuredPrimaryProvider(),
+        fallback: false,
+        fallbackReason: null,
+        status,
+        content: null,
+        generatedAt: null,
+        dataAsOf: null,
+        durationMs: null,
+        error,
+    };
+}
+
 function toReport(model: AiModel, cached: CachedReport | null, code: string): AiReport {
     if (cached) {
         return {
             model,
             label: AI_MODEL_LABELS[model],
+            provider: cached.provider,
+            fallback: cached.fallback,
+            fallbackReason: cached.fallbackReason,
             status: 'ready',
             content: cached.content,
             generatedAt: cached.generatedAt,
@@ -84,58 +133,31 @@ function toReport(model: AiModel, cached: CachedReport | null, code: string): Ai
 
     const key = taskKey(code, model);
     if (generatingTasks.has(key)) {
-        return {
-            model,
-            label: AI_MODEL_LABELS[model],
-            status: 'generating',
-            content: null,
-            generatedAt: null,
-            dataAsOf: null,
-            durationMs: null,
-            error: null,
-        };
+        return emptyReport(model, 'generating', null);
     }
 
     const failure = failures.get(key);
     if (failure) {
-        return {
-            model,
-            label: AI_MODEL_LABELS[model],
-            status: 'failed',
-            content: null,
-            generatedAt: null,
-            dataAsOf: null,
-            durationMs: null,
-            error: failure.error,
-        };
+        return emptyReport(model, 'failed', failure.error);
     }
 
-    return {
-        model,
-        label: AI_MODEL_LABELS[model],
-        status: 'generating',
-        content: null,
-        generatedAt: null,
-        dataAsOf: null,
-        durationMs: null,
-        error: null,
-    };
+    return emptyReport(model, 'generating', null);
 }
 
 /**
  * 获取个股 AI 分析。
- * 两个模型并行生成；命中缓存的模型直接返回，未命中的模型异步生成。
+ * 主 provider 为 OpenCode Go，失败时回退 DashScope。
  */
 async function getAnalysis(code: string): Promise<AiAnalysisResponse> {
     const cachedMap = await readAllCached(code);
     const missingModels = AI_MODEL_IDS.filter(model => !cachedMap.get(model));
 
     if (missingModels.length > 0) {
-        if (!hasApiKey()) {
+        if (!hasAnyApiKey()) {
             for (const model of missingModels) {
                 failures.set(taskKey(code, model), {
                     at: Date.now(),
-                    error: 'DASHSCOPE_API_KEY 未配置',
+                    error: 'OPENCODE_GO_API_KEY / ALIYUN_API_KEY 未配置',
                 });
             }
         } else {

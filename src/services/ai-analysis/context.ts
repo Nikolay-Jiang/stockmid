@@ -22,6 +22,10 @@ const fmtIndicator = (value: unknown): string => {
 
 const dateStr = (date: Date): string => date.toISOString().slice(0, 10);
 
+const beijingDateStr = (): string => {
+    return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+};
+
 const sumAverage = (values: number[]): number | null => {
     if (values.length === 0) { return null; }
     return values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -90,10 +94,12 @@ export async function buildContext(code: string): Promise<BuiltContext> {
     const latestVolume = toNumber(last.TradingVol);
     const latestAmount = toNumber(last.TradingPrice);
     const dataAsOf = dateStr(last.ReportDay);
+    const analysisDate = beijingDateStr();
 
     const text = `【系统数据（优先使用，来源：本地行情库）】
 股票：${code} ${stock.StockName}
 行业：${industry}
+分析日期：${analysisDate}
 数据截止：${dataAsOf} 收盘
 最新行情：收盘 ${fmt(last.TodayClosePrice)}，涨跌幅 ${changePct === null ? '-' : changePct.toFixed(2)}%，开 ${fmt(last.TodayOpenPrice)}，高 ${fmt(last.TodayMaxPrice)}，低 ${fmt(last.TodayMinPrice)}，成交量 ${latestVolume === null ? '-' : (latestVolume / 10000).toFixed(2)}万手，成交额 ${latestAmount === null ? '-' : (latestAmount * 100 / 1e8).toFixed(2)}亿元
 近${AI_RECENT_DAYS}日统计：最高 ${high20 === null ? '-' : high20.toFixed(2)}，最低 ${low20 === null ? '-' : low20.toFixed(2)}，平均成交量 ${avgVolume === null ? '-' : (avgVolume / 10000).toFixed(2)}万手，平均振幅 ${avgAmplitude === null ? '-' : avgAmplitude.toFixed(2)}%
@@ -110,6 +116,7 @@ ${table}
         stockName: stock.StockName,
         industry,
         dataAsOf,
+        analysisDate,
         text,
     };
 }
